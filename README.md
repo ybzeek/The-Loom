@@ -12,7 +12,7 @@ By utilizing aggressive dictionary compression and efficient identity mapping, T
 
 - **Hardware**: Developed and tested on a 2019 Ryzen 5 3600 + HDD.
 - **Throughput Capacity**: Tested at **6,500+ writes/second** (during backfill).
-- **Live Load**: <1% CPU usage at standard network traffic (~600 ops/s).
+- **Live Load**: <5% CPU usage at standard network traffic (~600 ops/s).
 - **Storage Efficiency**: 
   - Raw JSON: ~130 GB/day (Est).
   - **Loom Archive**: ~11.4 GB/day (Verified).
