@@ -81,7 +81,7 @@ An experimental branch ("The Crusher") explores Schema-Aware Binary Packing. By 
 *   **Input**: Standard `.loom` archive (Zstd-Dictionary JSON).
 *   **Output**: `.dust` High-Fidelity Binary Format.
 *   **Compression Ratio**: **91% reduction** (11x smaller than `.loom`).
-*   **Daily Footprint**: **~1.03 GB/Day** for the full Global Stream (Text, Replies, Likes, Follows).
+*   **Projected Daily Footprint**: **~1.03 GB/Day** (Extrapolated from 30-min sample).
 
 **Implication**: The entire annual history of the network (365 days) fits on a 400GB MicroSD card.
 

@@ -15,8 +15,8 @@ By utilizing aggressive dictionary compression and efficient identity mapping, T
 - **Live Load**: <1% CPU usage at standard network traffic (~600 ops/s).
 - **Storage Efficiency**: 
   - Raw JSON: ~130 GB/day (Est).
-  - **Loom Archive**: ~8-15 GB/day (Text-only mode filters noise to ~1-2 GB/day).
-  - *Experimental "Crusher" Build*: Achieved **~8.5 GB/day** for reliable full-fidelity storage.
+  - **Loom Archive**: ~11.4 GB/day (Verified).
+  - *Experimental "Crusher" Build*: Projected **~1.0 GB/day** (Verified 91% compression on sample).
 
 ## 🏗 Architecture
 
