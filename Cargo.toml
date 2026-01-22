@@ -1,0 +1,13 @@
+[workspace]
+members = [
+    "crates/loom-core",
+    "crates/loom-ingest",
+    "crates/loom-weaver"
+]
+resolver = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort" # Maximize stability, minimize binary size

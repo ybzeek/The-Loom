@@ -1,0 +1,16 @@
+[package]
+name = "loom-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1.36", features = ["full"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+fst = "0.4"          # The magic compression sauce
+memmap2 = "0.9"      # For mapping the dictionary from disk
+anyhow = "1.0"
+thiserror = "1.0"
+tracing = "0.1"
+reqwest = { version = "0.11", features = ["json", "stream", "rustls-tls"] }
+zstd = "0.13"        # PLC export is usually compressed

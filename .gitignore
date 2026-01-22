@@ -1,0 +1,17 @@
+# Rust artifacts
+target/
+**/*.rs.bk
+
+# Data directories
+archives/
+data/
+
+# State files
+identity.fst
+ingest_cursor.txt
+sample_output.txt
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+quarantine/
