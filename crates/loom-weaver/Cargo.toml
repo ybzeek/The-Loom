@@ -18,3 +18,15 @@ humansize = "2.0"
 zstd = "0.13.3"
 clap = { version = "4.5.54", features = ["derive"] }
 chrono = { version = "0.4.43", features = ["serde"] }
+
+[[bin]]
+name = "loom-weaver"
+path = "src/main.rs"
+
+[[bin]]
+name = "loom-grep"
+path = "src/bin/grep.rs"
+
+[[bin]]
+name = "loom-print"
+path = "src/bin/print.rs"

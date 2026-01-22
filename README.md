@@ -40,6 +40,12 @@ The project is a Rust workspace divided into specialized crates:
 - **Instant Seek**: Skips compressed blocks to find specific timestamps without decoding.
 - **Discovery**: Auto-detects archives in the library.
 
+### 4. `loom-grep` (The Search Engine)
+- A highly optimized offline search tool for `.loom` archives.
+- **Filtering**: Search by text content, DID (User ID), or collection type (e.g., `app.bsky.feed.post` only).
+- **Speed**: Optimized to skip non-matching user blocks without decompression when filtering by DID.
+- **Usage**: `cargo run --release --bin loom-grep -- "search term" --verbose`
+
 ## 💾 The `.loom` Format
 
 A bespoke binary format designed for streaming read/write:
