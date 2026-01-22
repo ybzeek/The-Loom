@@ -46,6 +46,11 @@ The project is a Rust workspace divided into specialized crates:
 - **Speed**: Optimized to skip non-matching user blocks without decompression when filtering by DID.
 - **Usage**: `cargo run --release --bin loom-grep -- "search term" --verbose`
 
+### 5. `loom-print` (The Printing Press) 🖨️
+- **The Doomsday Feature**: Converts binary `.loom` archives into human-readable HTML files.
+- **Why?**: If the network goes down, you don't need a specialized reader—just a web browser.
+- **Usage**: `cargo run --release --bin loom-print -- --file archives/my_archive.loom --output index.html`
+
 ## 💾 The `.loom` Format
 
 A bespoke binary format designed for streaming read/write:
