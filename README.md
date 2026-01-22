@@ -51,6 +51,11 @@ The project is a Rust workspace divided into specialized crates:
 - **Why?**: If the network goes down, you don't need a specialized reader—just a web browser.
 - **Usage**: `cargo run --release --bin loom-print -- --file archives/my_archive.loom --output index.html`
 
+### 6. `loom-census` (The Demographies)
+- **The Report**: Generates a statistical breakdown of the collected artifacts.
+- **Output**: Unique identity count, top languages, and activity distribution.
+- **Usage**: `cargo run --release --bin loom-census`
+
 ## 💾 The `.loom` Format
 
 A bespoke binary format designed for streaming read/write:
