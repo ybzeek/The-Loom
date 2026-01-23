@@ -56,6 +56,11 @@ The project is a Rust workspace divided into specialized crates:
 - **Output**: Unique identity count, top languages, and activity distribution.
 - **Usage**: `cargo run --release --bin loom-census`
 
+### 7. `loom-export` (The Data Mine) ⛏️
+- **The Moneymaker**: Converts the archive into high-value CSV datasets.
+- **Business Use**: Export "All Crypto Tweets 2025" or "Brand Mentions" for analysis in Excel, Tableau, or Python.
+- **Usage**: `cargo run --release --bin loom-export -- --file archives/data.loom --output analysis.csv`
+
 ## 💾 The `.loom` Format
 
 A bespoke binary format designed for streaming read/write:
