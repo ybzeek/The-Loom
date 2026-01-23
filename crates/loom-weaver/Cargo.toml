@@ -34,3 +34,7 @@ path = "src/bin/print.rs"
 [[bin]]
 name = "loom-census"
 path = "src/bin/census.rs"
+
+[[bin]]
+name = "loom-export"
+path = "src/bin/export.rs"
