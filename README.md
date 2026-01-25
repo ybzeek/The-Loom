@@ -1,6 +1,6 @@
 # The Loom: High-Throughput AT Protocol Archiver
 
-**The Loom** is a specialized, high-performance archiving system designed to ingest, compress, and index the entire Bluesky/AT Protocol Firehose in real-time.
+**The Loom** is a specialized, high-performance archiving system designed to ingest, compress, and index the entire Bluesky/AT Protocol Firehose(Jetstream) in real-time.
 
 It prioritizes storage efficiency and write throughput, using a custom binary format (**LBF**) and pre-trained Zstd dictionaries to achieve compression ratios significantly higher than standard JSON storage.
 
