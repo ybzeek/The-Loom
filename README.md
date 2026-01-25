@@ -13,6 +13,7 @@ It prioritizes storage efficiency and write throughput, using a custom binary fo
 | **Compression Ratio** | **5.6:1** (JSON → LBF+Zstd) |
 | **Rehydration Speed** | **1.7 GB/s** decompressed output |
 | **Throughput** | **4.4M events in 15 seconds** |
+| **Backfill Rate** | **5,000 events/second** sustained (single worker) |
 | **Storage Efficiency** | 729 MB JSONL → **129 MB .loom** |
 | **Latency** | **Zero-lag real-time** consumption keeps up perfectly with live Firehose |
 
