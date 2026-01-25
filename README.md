@@ -7,7 +7,7 @@ It prioritizes storage efficiency and write throughput, using a custom binary fo
 ## Key Features
 
 *   **Zero-Copy Ingestion**: Built on `tokio-tungstenite` and standard Rust async primitives for maximum socket throughput.
-*   **Loom Binary Format (LBF v4)**: A bespoke, schema-aware serialization format that is 20-30% smaller than MsgPack and 60-80% smaller than raw JSON. Supports 15 record types.
+*   **Loom Binary Format (LBF v5)**: A bespoke, schema-aware serialization format that is 20-30% smaller than MsgPack and 60-80% smaller than raw JSON. Supports 15 record types.
 *   **Identity Resolution**: Maps string DIDs (e.g., `did:plc:123...`) to 32-bit integers (`u32`), reducing redundancy in the graph structure.
 *   **Full Rehydration**: Archives can be fully reconstructed back to Jetstream-compatible JSONL format with zero data loss.
 *   **Cryptographic Integrity**: SHA256 manifests for archive verification and provenance.
@@ -71,7 +71,7 @@ Create SHA256 hashes for archive verification:
 Full architectural and operational documentation is available in the [`docs/`](docs/) directory:
 
 *   [**Architecture & Design**](docs/Architecture.md): System internals, sharding, and state management.
-*   [**Loom Binary Format (LBF v4)**](docs/Loom_Binary_Format.md): Byte-level specification of the storage format.
+*   [**Loom Binary Format (LBF v5)**](docs/Loom_Binary_Format.md): Byte-level specification of the storage format.
 *   [**Operations & Tools**](docs/Operations.md): Usage guides for the CLI suite.
 
 ---
