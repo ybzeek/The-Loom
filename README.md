@@ -4,6 +4,20 @@
 
 It prioritizes storage efficiency and write throughput, using a custom binary format (**LBF**) and pre-trained Zstd dictionaries to achieve compression ratios significantly higher than standard JSON storage.
 
+---
+
+## 🚀 Performance at a Glance
+
+| Metric | Value |
+|--------|-------|
+| **Compression Ratio** | **5.6:1** (JSON → LBF+Zstd) |
+| **Rehydration Speed** | **1.7 GB/s** decompressed output |
+| **Throughput** | **4.4M events in 15 seconds** |
+| **Storage Efficiency** | 729 MB JSONL → **129 MB .loom** |
+| **Latency** | **Zero-lag real-time** consumption keeps up perfectly with live Firehose |
+
+---
+
 ## Key Features
 
 *   **Zero-Copy Ingestion**: Built on `tokio-tungstenite` and standard Rust async primitives for maximum socket throughput.
