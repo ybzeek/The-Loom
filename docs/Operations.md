@@ -32,13 +32,13 @@ Convert `.loom` archives back to Jetstream-compatible JSONL format.
 **Usage:**
 ```bash
 cargo run --release --bin rehydrate -- \
-    --input archives/loom_1769320096.loom \
+    --file archives/loom_1769320096.loom \
     --output restored.jsonl
 ```
 
 **Options:**
-*   `--input`: Path to .loom archive
-*   `--output`: Output JSONL file path
+*   `--file` (`-f`): Path to .loom archive
+*   `--output` (`-o`): Output JSONL file path (defaults to stdout if not specified)
 
 This is the core witness capability - proving archives can reconstruct the original firehose.
 
