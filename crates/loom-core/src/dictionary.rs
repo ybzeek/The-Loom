@@ -67,6 +67,30 @@ impl IdentityDictionary {
         None
     }
 
+    /// Build a reverse index (ID -> DID) in memory.
+    /// This is expensive (RAM + Time) but necessary for Rehydration.
+    pub fn build_reverse_cache(&mut self) -> Result<()> {
+        if let Some(ref map) = self.archive {
+            let mut stream = map.stream();
+            use fst::Streamer;
+            while let Some((k, v)) = stream.next() {
+                // v is the ID, k is the DID bytes
+                self.hot_reverse.insert(v as u32, String::from_utf8(k.to_vec())?);
+            }
+        }
+        Ok(())
+    }
+
+    /// Lookup a DID by ID (Reverse).
+    /// WARNING: This is slow O(N) for the archive unless `build_reverse_lookup_cache` is called first.
+    pub fn lookup_did(&self, id: LoomID) -> Option<String> {
+        if let Some(did) = self.hot_reverse.get(&id) {
+            return Some(did.clone());
+        }
+        // If not in hot, and we haven't built cache... it's just slow/missing.
+        None 
+    }
+
     /// Resolve a DID string to a LoomID.
     /// If it doesn't exist, create it (if `create` is true).
     pub fn resolve(&mut self, did: &str, create: bool) -> Option<LoomID> {
@@ -93,18 +117,85 @@ impl IdentityDictionary {
 
     /// Convert our hot map into a compressed FST file on disk on shutdown.
     /// This is the "Compacting" phase.
+    /// USES ATOMIC WRITES: Writes to .tmp first, then renames.
+    /// MERGE STRATEGY: Since we don't hydrate the full archive into RAM, we must stream
+    /// the old archive and the new hot_map together to produce a complete new archive.
     pub fn compact<P: AsRef<Path>>(&mut self, output_path: P) -> Result<()> {
-        let file = File::create(output_path)?;
-        let w = BufWriter::new(file);
-        let mut build = MapBuilder::new(w)?;
+        let output_path = output_path.as_ref();
+        // Create a temporary path (e.g. "identity.fst.tmp")
+        let tmp_path = output_path.with_extension("fst.tmp");
+        
+        {
+            let file = File::create(&tmp_path)?;
+            let w = BufWriter::new(file);
+            let mut build = MapBuilder::new(w)?;
 
-        // FST keys MUST be inserted in lexicographical order.
-        // BTreeMap iterates in sorted order naturally, so this is perfect.
-        for (did, id) in &self.hot_map {
-            build.insert(did, *id as u64)?;
-        }
+            // We need to merge two sorted sources:
+            // 1. The existing compressed FST (on disk/mmap)
+            // 2. The new in-memory BTreeMap (hot_map)
 
-        build.finish()?;
+            if let Some(ref map) = self.archive {
+                let mut stream = map.stream();
+                let mut hot_iter = self.hot_map.iter().peekable();
+                use fst::Streamer; 
+
+                // We must hold the current archive item because its stream borrows it
+                let mut current_archive = stream.next().map(|(k, v)| (k.to_vec(), v));
+
+                loop {
+                    match (hot_iter.peek(), &current_archive) {
+                        (Some((hot_did, hot_id)), Some((arch_bytes, arch_id))) => {
+                            let hot_bytes = hot_did.as_bytes();
+                            match arch_bytes.as_slice().cmp(hot_bytes) {
+                                std::cmp::Ordering::Less => {
+                                    // Archive is smaller (lexicographically), write it
+                                    build.insert(arch_bytes, *arch_id)?;
+                                    // Advance archive
+                                    current_archive = stream.next().map(|(k, v)| (k.to_vec(), v));
+                                },
+                                std::cmp::Ordering::Greater => {
+                                    // Hot map is smaller, write it
+                                    build.insert(hot_bytes, **hot_id as u64)?;
+                                    // Advance hot
+                                    hot_iter.next();
+                                },
+                                std::cmp::Ordering::Equal => {
+                                    // Same Key. Prefer Update (Hot Map).
+                                    // This handles updates or just existing keys in hot map (if any).
+                                    build.insert(hot_bytes, **hot_id as u64)?;
+                                    
+                                    // Advance BOTH
+                                    hot_iter.next();
+                                    current_archive = stream.next().map(|(k, v)| (k.to_vec(), v));
+                                }
+                            }
+                        },
+                        (Some((hot_did, hot_id)), None) => {
+                            // Archive finished, drain hot map
+                            build.insert(hot_did, **hot_id as u64)?;
+                            hot_iter.next();
+                        },
+                        (None, Some((arch_bytes, arch_id))) => {
+                            // Hot map finished, drain archive
+                            build.insert(arch_bytes, *arch_id)?;
+                            current_archive = stream.next().map(|(k, v)| (k.to_vec(), v));
+                        },
+                        (None, None) => break, // Both finished
+                    }
+                }
+            } else {
+                // First run or no archive exists: just dump hot map
+                for (did, id) in &self.hot_map {
+                    build.insert(did, *id as u64)?;
+                }
+            }
+
+            build.finish()?;
+        } // Drop file/writer here to ensure flush
+
+        // Atomic Rename: This switches the pointer instantly. 
+        // If we crash before this, the old file is untouched.
+        std::fs::rename(&tmp_path, output_path)?;
         Ok(())
     }
 
@@ -141,5 +232,28 @@ impl IdentityDictionary {
         }
 
         Ok(count)
+    }
+
+    /// Scan the archive to find the next available ID.
+    /// This avoids loading the entire map into RAM (hydration) while ensuring ID safety.
+    pub fn refresh_next_id(&mut self) -> Result<()> {
+        if let Some(ref map) = self.archive {
+            let mut stream = map.stream();
+            use fst::Streamer;
+            
+            // We can iterate the whole stream to find the max value.
+            // Since FST is sorted by Key, not Value, we must scan.
+            // But this is much faster than BTreeMap insertions.
+            let mut max_id: u64 = 0;
+            while let Some((_, v)) = stream.next() {
+                if v > max_id {
+                    max_id = v;
+                }
+            }
+            if max_id >= self.next_id as u64 {
+                self.next_id = (max_id + 1) as u32;
+            }
+        }
+        Ok(())
     }
 }

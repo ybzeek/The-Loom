@@ -17,8 +17,10 @@ struct PlcOp {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Setup logging
-    tracing_subscriber::fmt::init();
+    // Setup logging with default info level
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    tracing_subscriber::fmt().with_env_filter(filter).init();
 
     info!("🧵 The Loom: Phase 1 (Identity Weaver) Starting...");
     
@@ -26,10 +28,15 @@ async fn main() -> Result<()> {
     let mut dictionary = IdentityDictionary::new();
 
     // 1b. Hydrate existing data so we don't lose history on resume
+    info!("📂 Hydrating Identity Dictionary from disk... (This may take a moment)");
+    let hydrate_start = Instant::now();
+    
     if let Ok(count) = dictionary.hydrate("identity.fst") {
         if count > 0 {
-             info!("✨ Hydrated context: {} identities loaded from disk.", count);
+             info!("✨ Hydrated {} identities in {:.2}s.", format_size(count, DECIMAL), hydrate_start.elapsed().as_secs_f64());
         }
+    } else {
+        info!("No existing dictionary found. Starting fresh.");
     }
 
     // Setup Graceful Shutdown
@@ -145,9 +152,9 @@ async fn main() -> Result<()> {
             break;
         }
         
-        // AUTO-CHECKPOINT: Every 200,000 items (or roughly every 20-30 seconds at max speed)
+        // AUTO-CHECKPOINT: Every 500,000 items (Adjusted for high-speed ingest)
         // This ensures that if we crash hard (Panic/OOM), we only lose a small chunk.
-        if total_count % 200_000 == 0 {
+        if total_count % 500_000 == 0 {
              info!("💾 Auto-Checkpointing database...");
              if let Err(e) = dictionary.compact("identity.fst") {
                  warn!("Checkpoint failed: {}", e);

@@ -11,6 +11,13 @@ identity.fst
 ingest_cursor.txt
 sample_output.txt
 
+# Test/output files
+*.jsonl
+*.txt
+analysis_*.txt
+audit_output.txt
+upgrades.txt
+
 # OS artifacts
 .DS_Store
 Thumbs.db

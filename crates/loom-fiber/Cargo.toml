@@ -1,0 +1,17 @@
+[package]
+name = "loom-fiber"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1.0", features = ["full"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+tracing = "0.1"
+warp = "0.3" # Lightweight HTTP server for peer coordination
+reqwest = { version = "0.11", features = ["json"] }
+loom-core = { path = "../loom-core" }
+uuid = { version = "1.19.0", features = ["v4", "fast-rng", "macro-diagnostics"] }
+tracing-subscriber = "0.3.22"
+clap = { version = "4.5.54", features = ["derive"] }

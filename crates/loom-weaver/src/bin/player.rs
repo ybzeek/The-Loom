@@ -4,8 +4,6 @@ use std::fs::File;
 use std::io::{BufReader, Cursor, Read};
 use std::path::PathBuf;
 use loom_core::IdentityDictionary;
-use std::time::{UNIX_EPOCH, Duration};
-use humansize::{format_size, DECIMAL};
 
 /// The Loom Player: Replays .loom archive files
 #[derive(Parser, Debug)]
@@ -157,7 +155,7 @@ fn main() -> Result<()> {
             
             // Optimization: If before start time, skip payload without reading/allocating
             if ts_micros < start_micros {
-                if let Err(e) = reader.seek_relative(len as i64) {
+                if let Err(_e) = reader.seek_relative(len as i64) {
                      // Fallback 
                      let mut skip = vec![0u8; len];
                      reader.read_exact(&mut skip)?;

@@ -80,7 +80,7 @@ fn main() -> Result<()> {
         if reader.read_exact(&mut compressed).is_err() { break; }
 
         // Decompress
-        let mut decoder = zstd::stream::Decoder::with_dictionary(
+        let decoder = zstd::stream::Decoder::with_dictionary(
             std::io::Cursor::new(compressed), 
             &zstd_dict_data
         );
@@ -99,10 +99,12 @@ fn main() -> Result<()> {
                                 
                                 // CSV Safe String (Escape quotes)
                                 let safe_text = text.replace("\"", "\"\"").replace("\n", " ");
-                                let sample = if safe_text.len() > 50 { 
-                                    format!("{}...", &safe_text[0..50]) 
-                                } else { 
-                                    safe_text 
+                                
+                                // Safe substring for multi-byte UTF-8
+                                let sample = if safe_text.chars().count() > 50 {
+                                    safe_text.chars().take(50).collect::<String>() + "..." 
+                                } else {
+                                    safe_text
                                 };
 
                                 writeln!(writer, "{},{},{},{},{},{},\"{}\"", 

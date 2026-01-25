@@ -3,8 +3,6 @@ use clap::Parser;
 use std::fs::File;
 use std::io::{BufReader, Read, Write};
 use std::path::PathBuf;
-use std::time::Instant;
-use chrono::{DateTime, Utc};
 
 /// The Loom Printing Press: Convert binary archives to readable HTML
 #[derive(Parser, Debug)]
@@ -18,24 +16,9 @@ struct Args {
     #[arg(short, long)]
     output: Option<PathBuf>,
 
-    /// Limit number of posts to print
+    /// Limit number of events to print
     #[arg(long, default_value = "1000")]
     limit: usize,
-}
-
-#[derive(serde::Deserialize, Debug)]
-struct PartialEvent {
-    #[serde(default)]
-    did: String,
-    kind: String,
-    #[serde(default)]
-    commit: Option<CommitInfo>,
-}
-
-#[derive(serde::Deserialize, Debug)]
-struct CommitInfo {
-    collection: String,
-    record: Option<serde_json::Value>, 
 }
 
 fn main() -> Result<()> {
@@ -54,188 +37,157 @@ fn main() -> Result<()> {
     let mut reader = BufReader::new(file);
 
     // Setup Output
-    // If output is provided, write to file, otherwise stdout
     let mut writer: Box<dyn Write> = if let Some(out_path) = args.output {
         Box::new(File::create(out_path)?)
     } else {
         Box::new(std::io::stdout())
     };
-
-    // Write HTML Header
-    writeln!(writer, r#"
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>The Loom Archive</title>
-    <style>
-        body {{
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background-color: #161e27;
-            color: #dbe4ee;
-            max-width: 700px;
-            margin: 0 auto;
-            padding: 20px;
-        }}
-        .header {{
-            border-bottom: 2px solid #2d3748;
-            padding-bottom: 20px;
-            margin-bottom: 30px;
-        }}
-        .post {{
-            background-color: #1e2936;
-            border: 1px solid #2d3748;
-            border-radius: 12px;
-            padding: 16px;
-            margin-bottom: 16px;
-            transition: transform 0.1s;
-        }}
-        .post:hover {{
-            border-color: #4a5568;
-        }}
-        .meta {{
-            color: #8b9bb4;
-            font-size: 0.85em;
-            margin-bottom: 8px;
-            display: flex;
-            justify-content: space-between;
-        }}
-        .did {{
-            font-family: "Courier New", monospace;
-            background: #2d3748;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 0.8em;
-        }}
-        .content {{
-            font-size: 1.1em;
-            line-height: 1.5;
-            white-space: pre-wrap;
-        }}
-        .timestamp {{
-            font-variant-numeric: tabular-nums;
-        }}
-        .footer {{
-            text-align: center;
-            color: #4a5568;
-            margin-top: 50px;
-            font-size: 0.8em;
-        }}
-    </style>
-</head>
-<body>
-    <div class="header">
-        <h1>🧵 The Loom Archive</h1>
-        <p>Restored from binary artifact: <code>{:?}</code></p>
-    </div>
-"#, path)?;
-
-    // Skip File Header (16 bytes)
-    let mut file_header = [0u8; 16];
-    if reader.read_exact(&mut file_header).is_err() {
-        return Ok(());
-    }
-
-    let mut found_count = 0;
     
+    writeln!(writer, "<html><body><h1>Loom Dump</h1><ul>")?;
+
+    // Parse Loom File Header
+    let mut magic = [0u8; 4];
+    reader.read_exact(&mut magic)?;
+    if &magic != b"LOOM" {
+        anyhow::bail!("Not a LOOM file");
+    }
+    
+    // Skip version (u16) + Reserved (10)
+    let mut version = [0u8; 2];
+    reader.read_exact(&mut version)?;
+    let mut reserved = [0u8; 10];
+    reader.read_exact(&mut reserved)?;
+
+    let mut processed = 0;
+    
+    // Read Records
     loop {
-        if found_count >= args.limit {
-            break;
-        }
-
-        // [Time 8][ID 4][Len 4]
-        let mut header = [0u8; 16]; 
+        // [Timestamp u64] [LoomID u32] [Length u32] [Payload...]
+        let mut ts_bytes = [0u8; 8];
+        if reader.read_exact(&mut ts_bytes).is_err() { break; }
         
-        // Use read() to detect genuine EOF cleanly
-        let n = reader.read(&mut header)?;
-        if n == 0 { break; } // EOF
-        if n != 16 {
-            // Partial header at end of file - truncated?
-            break; 
-        }
-
-        // Parse Len matches extract_chunk logic
-        let ts = u64::from_be_bytes(header[0..8].try_into().unwrap());
-        // let id = u32::from_be_bytes(header[8..12].try_into().unwrap());
-        let len = u32::from_be_bytes(header[12..16].try_into().unwrap()) as usize;
+        // Skip ID (4)
+        let mut id_bytes = [0u8; 4];
+        reader.read_exact(&mut id_bytes)?;
+        let _id = u32::from_be_bytes(id_bytes);
         
-        // Read Payload
-        let mut compressed = vec![0u8; len];
-        if let Err(_) = reader.read_exact(&mut compressed) {
-             eprintln!("Warning: Truncated payload for record expecting {} bytes.", len);
-             break;
-        }
-
+        let mut len_bytes = [0u8; 4];
+        reader.read_exact(&mut len_bytes)?;
+        let len = u32::from_be_bytes(len_bytes) as usize;
+        
+        let mut payload = vec![0u8; len];
+        reader.read_exact(&mut payload)?;
+        
         // Decompress
-        let mut decoder = zstd::stream::Decoder::with_dictionary(
-            std::io::Cursor::new(compressed), 
-            &zstd_dict_data
-        )?;
+        let mut decoder = zstd::stream::Decoder::with_dictionary(std::io::Cursor::new(&payload), &zstd_dict_data)?;
         let mut decompressed = Vec::new();
         decoder.read_to_end(&mut decompressed)?;
+        
+        // Parse LBF Batch
+        let mut cursor = std::io::Cursor::new(decompressed);
+        while cursor.position() < cursor.get_ref().len() as u64 {
+            let mut type_byte = [0u8; 1];
+            if cursor.read_exact(&mut type_byte).is_err() { break; }
+            
+            // Assume rest is parseable based on type
+            // Like: [Type: 1][Author: 4][Time: 8][CID Len: 2][CID: N][Rkey Len: 2][Rkey: N]
+            // Json: [Type: 0][Author: 4][Time: 8][Len: 4][Bytes...] 
+            
+            // Generic Header for both
+            let mut auth_bytes = [0u8; 4];
+            cursor.read_exact(&mut auth_bytes)?;
+            let auth_id = u32::from_be_bytes(auth_bytes);
+            
+            let mut time_bytes = [0u8; 8];
+            cursor.read_exact(&mut time_bytes)?;
+            let _time = u64::from_be_bytes(time_bytes);
+             
+            match type_byte[0] {
+                1 | 4 => { // Like | Repost
+                    // NEW: Target Author ID
+                    let mut target_b = [0u8; 4];
+                    cursor.read_exact(&mut target_b)?;
+                    let target_id = u32::from_be_bytes(target_b);
 
-        // Decode JSON
-        if let Ok(event) = serde_json::from_slice::<PartialEvent>(&decompressed) {
-            if event.kind == "commit" {
-                if let Some(commit) = event.commit {
-                    if commit.collection == "app.bsky.feed.post" {
-                        if let Some(record) = commit.record {
-                             if let Some(text) = record.get("text").and_then(|t| t.as_str()) {
-                                let created_at = record.get("createdAt")
-                                    .and_then(|t| t.as_str())
-                                    .unwrap_or("Unknown Date");
+                    let mut cid_len_b = [0u8; 2];
+                    cursor.read_exact(&mut cid_len_b)?;
+                    let cid_len = u16::from_be_bytes(cid_len_b) as usize;
+                    let mut cid = vec![0u8; cid_len];
+                    cursor.read_exact(&mut cid)?;
+                    
+                    let mut rkey_len_b = [0u8; 2];
+                    cursor.read_exact(&mut rkey_len_b)?;
+                    let rkey_len = u16::from_be_bytes(rkey_len_b) as usize;
+                    let mut rkey = vec![0u8; rkey_len];
+                    cursor.read_exact(&mut rkey)?;
+                    
+                    let label = if type_byte[0] == 1 { "LIKE" } else { "REPOST" };
+                    writeln!(writer, "<li>[{}] User#{} ref User#{} {} (Key: {})</li>", 
+                        label,
+                        auth_id, target_id, String::from_utf8_lossy(&cid), String::from_utf8_lossy(&rkey))?;
+                },
+                3 | 5 => { // Follow | Block
+                    let mut target_b = [0u8; 4];
+                    cursor.read_exact(&mut target_b)?;
+                    let target_id = u32::from_be_bytes(target_b);
+                    
+                    let label = if type_byte[0] == 3 { "FOLLOW" } else { "BLOCK" };
+                    writeln!(writer, "<li>[{}] User#{} -> User#{}</li>", label, auth_id, target_id)?;
+                },
+                2 => { // Post
+                    let mut flags = [0u8; 1];
+                    cursor.read_exact(&mut flags)?;
+                    
+                    // NEW: Post Rkey
+                    let mut rkey_len_b = [0u8; 1];
+                    cursor.read_exact(&mut rkey_len_b)?;
+                    let mut post_rkey = vec![0u8; rkey_len_b[0] as usize];
+                    cursor.read_exact(&mut post_rkey)?;
 
-                                // Write Post HTML
-                                writeln!(writer, r#"
-    <div class="post">
-        <div class="meta">
-            <span class="did" title="{}">{}</span>
-            <span class="timestamp">{}</span>
-        </div>
-        <div class="content">{}</div>
-    </div>
-"#, 
-                                    event.did, 
-                                    shorten_did(&event.did), 
-                                    created_at, 
-                                    html_escape(text)
-                                )?;
-                                found_count += 1;
-                             }
-                        }
+                    let mut text_len_b = [0u8; 2];
+                    cursor.read_exact(&mut text_len_b)?;
+                    let text_len = u16::from_be_bytes(text_len_b) as usize;
+                    let mut text_bytes = vec![0u8; text_len];
+                    cursor.read_exact(&mut text_bytes)?;
+                    let text = String::from_utf8_lossy(&text_bytes);
+                    
+                    let mut extra = String::new();
+                    if (flags[0] & 0x01) != 0 {
+                        // Has Reply
+                        let mut r_len_b = [0u8; 1];
+                        cursor.read_exact(&mut r_len_b)?;
+                        let mut root_b = vec![0u8; r_len_b[0] as usize];
+                        cursor.read_exact(&mut root_b)?;
+                        
+                        let mut p_len_b = [0u8; 1];
+                        cursor.read_exact(&mut p_len_b)?;
+                        let mut parent_b = vec![0u8; p_len_b[0] as usize];
+                        cursor.read_exact(&mut parent_b)?;
+                        extra = format!(" (Replying to {})", String::from_utf8_lossy(&parent_b));
                     }
+                    
+                    writeln!(writer, "<li>[POST] User#{}: [{}] {}{}</li>", auth_id, String::from_utf8_lossy(&post_rkey), text, extra)?;
+                },
+                0 | _ => { // Json
+                    let mut jlen_b = [0u8; 4];
+                    cursor.read_exact(&mut jlen_b)?;
+                    let jlen = u32::from_be_bytes(jlen_b) as usize;
+                    let mut jdata = vec![0u8; jlen];
+                    cursor.read_exact(&mut jdata)?;
+                    
+                    writeln!(writer, "<li>[JSON] User#{} : {}</li>", 
+                        auth_id, String::from_utf8_lossy(&jdata).chars().take(100).collect::<String>())?;
                 }
             }
+            
+            processed += 1;
+            if processed >= args.limit {
+                break;
+            }
         }
+        if processed >= args.limit { break; }
     }
-
-    writeln!(writer, r#"
-    <div class="footer">
-        Generated by <strong>The Loom Printing Press</strong>.<br>
-        End of Transmission.
-    </div>
-</body>
-</html>
-"#)?;
-
-    println!("Printed {} posts to output.", found_count);
-
+    
+    writeln!(writer, "</ul></body></html>")?;
     Ok(())
-}
-
-fn shorten_did(did: &str) -> String {
-    if did.len() > 16 {
-        format!("{}...{}", &did[0..8], &did[did.len()-4..])
-    } else {
-        did.to_string()
-    }
-}
-
-fn html_escape(input: &str) -> String {
-    input.replace("&", "&amp;")
-         .replace("<", "&lt;")
-         .replace(">", "&gt;")
-         .replace("\"", "&quot;")
-         .replace("'", "&#39;")
 }

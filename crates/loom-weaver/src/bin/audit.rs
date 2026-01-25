@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::Parser;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{BufReader, Read};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
@@ -18,7 +18,6 @@ fn main() -> Result<()> {
     let mut first_ts = 0;
     let mut last_ts = 0;
     let mut events = 0;
-    let mut payload_bytes = 0;
 
     // Read Magic
     let mut magic = [0u8; 16]; // Header is 16 bytes
@@ -36,10 +35,10 @@ fn main() -> Result<()> {
         if first_ts == 0 { first_ts = ts; }
         last_ts = ts;
         events += 1;
-        payload_bytes += size;
 
         // Skip payload
-        if reader.seek_relative(size as i64).is_err() { break; }
+        let mut skip_buf = vec![0u8; size];
+        if reader.read_exact(&mut skip_buf).is_err() { break; }
     }
 
     let duration_micros = last_ts - first_ts;
