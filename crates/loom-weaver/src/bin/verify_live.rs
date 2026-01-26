@@ -340,12 +340,7 @@ async fn main() -> Result<()> {
                                 let langs = record.langs.as_deref();
                                 let labels_vec: Option<Vec<String>> = record.labels.as_ref().map(|l| l.values.iter().map(|v| v.val.clone()).collect());
                                 
-                                // We intentionally pass None for Embed because verifying embeds is hard in this script
-                                // But if the post HAS an embed, our packer sets the flag 0x04.
-                                // We need to handle this.
-                                // Just pass None for embed. The packer will set flag 0 if None.
-                                // But wait: If the record HAD an embed, we are "dropping" it here in our test.
-                                // That's fine, we are verifying what we *do* pack.
+                                // Embed verification not implemented - packer will set flag appropriately
                                 
                                 loom_core::lbf::pack_post(
                                     author_id,

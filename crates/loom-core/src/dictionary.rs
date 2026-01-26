@@ -82,12 +82,12 @@ impl IdentityDictionary {
     }
 
     /// Lookup a DID by ID (Reverse).
-    /// WARNING: This is slow O(N) for the archive unless `build_reverse_lookup_cache` is called first.
+    /// WARNING: Slow O(N) operation unless `build_reverse_lookup_cache` is called first.
     pub fn lookup_did(&self, id: LoomID) -> Option<String> {
         if let Some(did) = self.hot_reverse.get(&id) {
             return Some(did.clone());
         }
-        // If not in hot, and we haven't built cache... it's just slow/missing.
+        // Not in hot cache
         None 
     }
 
@@ -160,11 +160,10 @@ impl IdentityDictionary {
                                     hot_iter.next();
                                 },
                                 std::cmp::Ordering::Equal => {
-                                    // Same Key. Prefer Update (Hot Map).
-                                    // This handles updates or just existing keys in hot map (if any).
+                                    // Duplicate key - use hot map value
                                     build.insert(hot_bytes, **hot_id as u64)?;
                                     
-                                    // Advance BOTH
+                                    // Advance both iterators
                                     hot_iter.next();
                                     current_archive = stream.next().map(|(k, v)| (k.to_vec(), v));
                                 }

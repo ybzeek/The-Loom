@@ -14,8 +14,7 @@ async fn main() -> Result<()> {
     let start = Instant::now();
     let mut dict = IdentityDictionary::new();
     
-    // 1. Test "Cold" Load (Memory Mapped)
-    // This is the critical test for Phase 2. Can we read the DB with near-zero RAM?
+    // 1. Memory-mapped load test
     if let Err(e) = dict.load_archive(path) {
         warn!("❌ Failed to load archive: {}", e);
         return Ok(());

@@ -136,9 +136,7 @@ fn main() -> Result<()> {
                         let t_sz = u16::from_be_bytes(tlen) as u64;
                         cursor.set_position(cursor.position() + t_sz);
                         
-                        // Let's implement full parse logic:
-                        // We are at end of text.
-                        // Go back to Flags.
+                        // Parse flags at start of record
                         let end_of_text = cursor.position();
                         let flags_pos = start_pos + 1 + 12; // Type(1) + Common(12)
                         cursor.set_position(flags_pos);
@@ -160,11 +158,8 @@ fn main() -> Result<()> {
                             let mut c = [0u8; 1]; cursor.read_exact(&mut c)?;
                             let count = c[0] as usize;
                             for _ in 0..count {
-                                // Start(2) + End(2) + Type(1)
-                                cursor.set_position(cursor.position() + 5);
-                                // We need to read Type to know how much to skip... wait
-                                // I skipped Type. I need to go back 1 byte.
-                                cursor.set_position(cursor.position() - 1);
+                                // Start(2) + End(2) + Type(1) - rewind to read type
+                                cursor.set_position(cursor.position() + 4);
                                 let mut t = [0u8; 1]; cursor.read_exact(&mut t)?;
                                 match t[0] {
                                     0 => { cursor.set_position(cursor.position() + 4); }, // Mention ID
@@ -232,10 +227,7 @@ fn main() -> Result<()> {
                          cursor.seek(std::io::SeekFrom::Current(len))?;
                          
                          let size = (cursor.position() - start_pos) as usize;
-                         // Add to stats_follow since we don't have a profile bucket, or make new one? 
-                         // For now let's reuse stats_follow or just ignore counting properly
-                         // Actually let's make a new one. But I don't want to change struct.
-                         // Reuse stats_follow is fine, it's "Graph" related.
+                         // Grouped with graph-related stats
                          stats_follow.count += 1; 
                          stats_follow.bytes += size;
                      },

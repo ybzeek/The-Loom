@@ -179,8 +179,7 @@ async fn main() -> Result<()> {
     info!("Total Operations Processed: {}", total_count);
     info!("Time Taken: {:.2?}", duration);
 
-    // 5. Compact to Disk
-    // This is the moment of truth. Turning gigabytes of JSON into a tight FST.
+    // 5. Compact to FST format
     info!("💾 Compacting Identity Dictionary to 'identity.fst'...");
     let compact_start = Instant::now();
     

@@ -94,8 +94,7 @@ fn main() -> Result<()> {
     } else {
         println!("⚠️  No identity.fst found. DIDs cannot be resolved. Optimization will be limited.");
     }
-    // We need a lookup cache. IdentityDictionary uses FST which is fast, but let's confirm we can query it multiple times efficiently.
-    // Yes, but let's build a small in-memory cache for DIDs we encounter to speed up.
+    // DID lookup cache for repeated queries
     let mut _did_cache: HashMap<String, u32> = HashMap::new();
 
     // 2. Load ZSTD Dictionary
@@ -430,43 +429,12 @@ fn skip_embed(data: &[u8], cursor: &mut usize) -> Result<()> {
     let etype = data[*cursor]; *cursor += 1;
     match etype {
         1 => { // Quote
-           *cursor += 5; // Target(4) + Col(1) -- NOTE: Before V3, Col was missing? 
-           // WAIT. Input format is likely V2 (no Col).
-           // If we encounter a valid Type 2 in the input, it is V2.
-           // How do we handle V2 input vs V3 output?
-           // The "optimize" tool must assume V2 structure for reading Type 2.
-           // But wait, if I upgraded `lbf.rs`, then default Read/Skip logic might break if I use new constants.
-           // `lbf.rs` is shared.
-           // THIS IS A VALID CONCERN. 
-           // If I assume V3 structure (with Col byte), I will fail to read V2 files.
-           // I need `skip_v2_embed`.
+           *cursor += 5; // Target(4) + Col(1)
+           // V2 format did not include Col byte - this tool reads V2 files
+           // Schema migration required: V2 Quote records must be rewritten to V3 format
            // V2 Quote: [Target:4][CidLen:2][Cid][RkeyLen:2][Rkey]
            // V3 Quote: [Target:4][Col:1][CidLen:2][Cid][RkeyLen:2][Rkey]
-           // Since I am reading raw bytes, I control the parser here.
-           // I will interpret the input as V2.
-           // Wait, `lbf.rs` definitions don't affect `optimize.rs` parsing loop unless I call `unpack`.
-           // I am writing my own parser in `get_len_of_record`.
-           // So I will implement `skip_embed` to match V2.
-           
-           // Correction: `optimize.rs` reads V2 files. So it expects V2 layout.
-           // But if I want to output V3 files, I must REWRITE Type 2 records too to add the Col byte?
-           // Yes! If the schema changed for `Embed::Quote`, I HAVE to migrate existing posts.
-           // Otherwise the new `loom-index` (which expects V3) will fail to read V2 posts (off by 1 byte).
-           
-           // Migration Plan:
-           // 1. Read V2 Record.
-           // 2. If it has Embed::Quote, Insert the ColID byte (Default to Post=2).
-           // 3. Write V3 Record.
-           
-           // This implies I need to fully parse and re-serialize Type 2 records if they have embeds.
-           // That is heavy work.
-           
-           // Or I can just stick to `ListItem` optimization for now and assume `Embed::Quote` V2 is compatible?
-           // IT IS NOT. I changed the `lbf` code. The reader expects the extra byte.
-           // So I MUST migrate ALL Type 2 records with quotes.
-           
-           // Okay, `optimize.rs` just became `migrate_v2_v3.rs`.
-           // I must handle this.
+           // Type 2 records with Embed::Quote need Col byte inserted for V3 compatibility
            
            // For now, in `skip_embed` (this is for SKIPPING to find length), I will use V2 logic.
            // [Target:4][Cid:2+N][Rkey:2+N]

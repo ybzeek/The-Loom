@@ -569,22 +569,17 @@ async fn main() -> Result<()> {
             }
         };
         
-        // Sampling for Next Training
-        // We need raw data to train a dictionary. Since 'blob' is compressed, we must decompress it.
-        // We only do this for 1% of batches to avoid CPU overhead.
+        // Sampling for dictionary training (decompress 1% of batches)
         if sample_bytes < 10 * 1024 * 1024 {
              if (batch_counter % 100) == 0 { 
-                 // Ensure decompressor is up to date
+                 // Update sampling decompressor if dictionary was rotated
                  if sampling_dict_id != current_dict_id {
-                     // If the main loop has rotated, but we haven't updated our local decompressor
-                     // In single-threaded conceptual model this is fine, but strictly:
-                     // The 'current_dict_id' variable in this scope IS the authoritative one.
-                     // It only changes when WE change it below.
+                     // Dictionary ID managed by main loop - no action needed
                  }
                  
-                 // Decompress and Append
+                 // Decompress and append to sample buffer
                  if let Ok(raw_batch) = sampling_decompressor.decompress(&blob, 10 * 1024 * 1024) {
-                     // Cap sample buffer size strictly
+                     // Cap sample buffer at 10MB
                      if sample_bytes + raw_batch.len() <= 10 * 1024 * 1024 {
                          sample_bytes += raw_batch.len();
                          sample_buffer.push(raw_batch);

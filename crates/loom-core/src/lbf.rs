@@ -337,14 +337,12 @@ pub fn pack_list_item(author_id: u32, time_us: u64, list_uri: &str, subject_id: 
     buf.extend_from_slice(&author_id.to_be_bytes());
     buf.extend_from_slice(&time_us.to_be_bytes());
     
-    // List URI is usually at://did:plc.../app.bsky.graph.list/rkey
-    // We can just store it as string for now, or decompose it.
-    // Given it's a URI, let's store it fully to be safe.
+    // Store full list URI (at://did:plc.../app.bsky.graph.list/rkey)
     let l_b = list_uri.as_bytes();
     buf.extend_from_slice(&(l_b.len() as u16).to_be_bytes());
     buf.extend_from_slice(l_b);
 
-    // Subject (Person being added)
+    // Subject (person being added)
     buf.extend_from_slice(&subject_id.to_be_bytes());
 
     // RKey of the item
@@ -792,9 +790,7 @@ pub fn pack_thread_gate(author_id: u32, time_us: u64, post_rkey: &str, buf: &mut
     buf.push(rkey_bytes.len() as u8);
     buf.extend_from_slice(rkey_bytes);
     
-    // We ignore rules for now in v5, just capturing the event existence and link to post.
-    // If strict replay is needed for thread gates, we can add rules later.
-    // Given the low volume, this is enough to establish "Graph Validity" (that a gate exists).
+    // Rules not implemented - captures gate existence for graph validity
 }
 
 pub fn pack_profile(
@@ -904,7 +900,7 @@ pub fn pack_post_gate(author_id: u32, time_us: u64, post_uri: &str, detached_uri
 pub fn pack_json(author_id: u32, time_us: u64, json_data: &[u8], buf: &mut Vec<u8>) {
     buf.reserve(1 + 4 + 8 + 4 + json_data.len());
     buf.push(RecordType::Json as u8);
-    // We store Author/Time in LBF header even for JSON to normalize parsing
+    // Author and timestamp stored in LBF header for consistent parsing
     buf.extend_from_slice(&author_id.to_be_bytes());
     buf.extend_from_slice(&time_us.to_be_bytes());
     
