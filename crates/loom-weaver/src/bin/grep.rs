@@ -1,9 +1,9 @@
 use anyhow::Result;
 use clap::Parser;
 use std::fs::File;
-use std::io::{BufReader, Cursor, Read};
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use loom_core::IdentityDictionary;
+use loom_core::archive::{LoomHeader, LoomFooter, IdentityTable, LOOM_VERSION_V5};
 use humansize::{format_size, DECIMAL};
 use std::time::Instant;
 use rayon::prelude::*;
@@ -21,7 +21,7 @@ struct Args {
     #[arg(long)]
     did: Option<String>,
 
-    /// Filter by Collection (e.g., app.bsky.feed.like)
+    /// Filter by Collection (e.g., app.bsky.feed.like, app.bsky.feed.post)
     #[arg(long)]
     collection: Option<String>,
 
@@ -34,33 +34,33 @@ struct Args {
     verbose: bool,
 }
 
-#[derive(serde::Deserialize, Debug)]
-struct PartialEvent {
-    #[serde(default)]
-    did: String,
-    kind: String,
-    #[serde(default)]
-    commit: Option<CommitInfo>,
+/// DID resolver for v4/v5 compatibility
+struct DIDResolver {
+    embedded_table: Option<IdentityTable>,
 }
 
-#[derive(serde::Deserialize, Debug)]
-struct CommitInfo {
-    collection: String,
-    rkey: String,
-    #[serde(default)]
-    record: Option<serde_json::Value>, 
+impl DIDResolver {
+    fn lookup_did(&self, id: u32) -> Option<String> {
+        if let Some(table) = &self.embedded_table {
+            if let Some(did) = table.get_did(id) {
+                return Some(did.to_string());
+            }
+        }
+        None
+    }
+    
+    fn lookup_id(&self, did: &str) -> Option<u32> {
+        if let Some(table) = &self.embedded_table {
+            return table.get_id(did);
+        }
+        None
+    }
 }
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    
-    // 1. Setup Dictionary
-    // We need this to resolve compressed IDs back to DIDs for filtering
-    let mut dict = IdentityDictionary::new();
-    // We try to load, but strict failure isn't necessary if we are just searching text
-    let _ = dict.load_archive("identity.fst"); 
 
-    // 2. Identify Files
+    // Identify Files
     let mut files = Vec::new();
     if let Some(f) = args.file {
         files.push(f);
@@ -82,6 +82,7 @@ fn main() -> Result<()> {
     println!("🔎 Searching {} archive files...", files.len());
     if let Some(q) = &args.query { println!("   Query: '{}'", q); }
     if let Some(d) = &args.did { println!("   DID:   '{}'", d); }
+    if let Some(c) = &args.collection { println!("   Collection: '{}'", c); }
     
     let zstd_dict_data = std::fs::read("zstd_dictionary").unwrap_or_default();
     let start_time = Instant::now();
@@ -89,25 +90,6 @@ fn main() -> Result<()> {
     let matches = AtomicUsize::new(0);
     let scanned_events = AtomicUsize::new(0);
     let scanned_bytes = AtomicUsize::new(0);
-
-    // Pre-calculate the ID for the DID if we are filtering by DID
-    // This allows us to do the fast integer check inside the loop without looking up the dict every time
-    // (Though dict lookup is fast, avoiding it is faster)
-    let target_did_id = if let Some(d) = &args.did {
-        if let Some(id) = dict.lookup(d) {
-            Some(id)
-        } else {
-            // DID filter is set, but DID not found in our dictionary.
-            // If the DID is not in the dictionary, it cannot possibly be in the compressed archives (by definition of the format).
-            // However, it MIGHT be in a new file that has a local dictionary... but our format uses global dict.
-            // For safety, we should probably output a warning or just proceed.
-            // Assuming global dictionary consistency:
-            eprintln!("⚠️ Warning: DID '{}' not found in identity.fst. It may not exist in these archives.", d);
-            None
-        }
-    } else {
-        None
-    };
 
     files.par_iter().for_each(|path| {
         let file = match File::open(&path) {
@@ -119,95 +101,242 @@ fn main() -> Result<()> {
         };
         let mut reader = BufReader::new(file);
         
-        // Skip File Header (16 bytes)
-        let mut file_header = [0u8; 16];
-        if reader.read_exact(&mut file_header).is_err() { return; }
+        // Parse header
+        let header = match LoomHeader::read(&mut reader) {
+            Ok(h) => h,
+            Err(_) => return,
+        };
+        
+        // Load identity table based on version
+        let resolver = if header.version >= LOOM_VERSION_V5 && header.has_identity_table() {
+            match reader.seek(SeekFrom::End(-(LoomFooter::SIZE as i64))) {
+                Ok(_) => {},
+                Err(_) => return,
+            }
+            let footer = match LoomFooter::read(&mut reader) {
+                Ok(f) => f,
+                Err(_) => return,
+            };
+            
+            if footer.identity_table_offset == 0 {
+                return;
+            }
+            
+            if reader.seek(SeekFrom::Start(footer.identity_table_offset)).is_err() {
+                return;
+            }
+            let mut compressed = vec![0u8; footer.identity_table_len as usize];
+            if reader.read_exact(&mut compressed).is_err() {
+                return;
+            }
+            
+            let table = match IdentityTable::decompress(&compressed) {
+                Ok(t) => t,
+                Err(_) => return,
+            };
+            
+            if reader.seek(SeekFrom::Start(16)).is_err() {
+                return;
+            }
+            
+            DIDResolver {
+                embedded_table: Some(table),
+            }
+        } else {
+            // v4 not supported
+            eprintln!("⚠️ File {:?} is v{} (not v5), skipping", path.file_name().unwrap(), header.version);
+            return;
+        };
+
+        // Calculate shuttles end position
+        let shuttles_end = if header.version >= LOOM_VERSION_V5 && header.has_identity_table() {
+            if reader.seek(SeekFrom::End(-(LoomFooter::SIZE as i64))).is_err() {
+                return;
+            }
+            let footer = match LoomFooter::read(&mut reader) {
+                Ok(f) => f,
+                Err(_) => return,
+            };
+            if reader.seek(SeekFrom::Start(16)).is_err() {
+                return;
+            }
+            Some(footer.identity_table_offset)
+        } else {
+            None
+        };
+
+        // Pre-resolve target DID to ID if filtering by DID
+        let target_did_id = if let Some(d) = &args.did {
+            resolver.lookup_id(d)
+        } else {
+            None
+        };
 
         loop {
-            // [Time 8][ID 4][Len 4]
-            let mut header = [0u8; 16]; 
-            if reader.read_exact(&mut header).is_err() { break; }
-            
-            // Time is header[0..8]
-            let id = u32::from_be_bytes(header[8..12].try_into().unwrap());
-            let size = u32::from_be_bytes(header[12..16].try_into().unwrap()) as usize;
-            
-            let mut payload = vec![0u8; size];
-            if reader.read_exact(&mut payload).is_err() { break; }
-            
-            scanned_events.fetch_add(1, Ordering::Relaxed);
-            scanned_bytes.fetch_add(size + 16, Ordering::Relaxed);
-
-            // Optimization: Filter by DID ID
-            if args.did.is_some() {
-                // If we resolved the ID globally:
-                if let Some(target_id) = target_did_id {
-                    if id != target_id {
-                         continue;
-                    }
-                } else {
-                    // DID was not in dictionary.
-                    continue; 
+            if let Some(end_pos) = shuttles_end {
+                let current_pos = match reader.stream_position() {
+                    Ok(p) => p,
+                    Err(_) => break,
+                };
+                if current_pos >= end_pos {
+                    break;
                 }
             }
-
+            
+            let mut ts_bytes = [0u8; 8];
+            if reader.read_exact(&mut ts_bytes).is_err() { break; }
+            
+            let mut id_bytes = [0u8; 4];
+            if reader.read_exact(&mut id_bytes).is_err() { break; }
+            
+            let mut len_bytes = [0u8; 4];
+            if reader.read_exact(&mut len_bytes).is_err() { break; }
+            let len = u32::from_be_bytes(len_bytes) as usize;
+            
+            let mut payload = vec![0u8; len];
+            if reader.read_exact(&mut payload).is_err() { break; }
+            
+            scanned_bytes.fetch_add(len + 16, Ordering::Relaxed);
+            
             // Decompress
-            let mut decoder = zstd::stream::Decoder::with_dictionary(Cursor::new(&payload), &zstd_dict_data)
-                .map_err(|e| anyhow::anyhow!("Decompress init failed: {}", e))
-                .unwrap_or_else(|e| panic!("{}", e));
-            let mut json_bytes = Vec::new();
-            if decoder.read_to_end(&mut json_bytes).is_err() { continue; }
-
-            // Search
-            let is_match = if let Some(query) = &args.query {
-                if let Ok(s) = std::str::from_utf8(&json_bytes) {
-                     s.to_lowercase().contains(&query.to_lowercase())
-                } else {
-                    false
-                }
-            } else {
-                true 
+            let mut decoder = match zstd::stream::Decoder::with_dictionary(Cursor::new(&payload), &zstd_dict_data) {
+                Ok(d) => d,
+                Err(_) => continue,
             };
-
-            if is_match {
-                if args.did.is_some() || args.collection.is_some() || args.verbose {
-                    if let Ok(val) = serde_json::from_slice::<PartialEvent>(&json_bytes) {
-                        
-                        if let Some(target_col) = &args.collection {
-                            if let Some(commit) = &val.commit {
-                                if !commit.collection.contains(target_col) {
-                                    continue;
-                                }
-                            } else {
-                                continue; // No commit info, skip collection check
-                            }
+            let mut decompressed = Vec::new();
+            if decoder.read_to_end(&mut decompressed).is_err() {
+                continue;
+            }
+            
+            // Parse Records
+            let mut cursor = Cursor::new(decompressed);
+            while cursor.position() < cursor.get_ref().len() as u64 {
+                let mut type_byte = [0u8; 1];
+                if cursor.read_exact(&mut type_byte).is_err() { break; }
+                
+                let mut auth_bytes = [0u8; 4];
+                if cursor.read_exact(&mut auth_bytes).is_err() { break; }
+                let auth_id = u32::from_be_bytes(auth_bytes);
+                
+                let mut time_bytes = [0u8; 8];
+                if cursor.read_exact(&mut time_bytes).is_err() { break; }
+                let time_us = u64::from_be_bytes(time_bytes);
+                
+                scanned_events.fetch_add(1, Ordering::Relaxed);
+                
+                // Filter by DID if specified
+                if let Some(target_id) = target_did_id {
+                    if auth_id != target_id {
+                        // Skip this record - wrong author
+                        // We need to skip past it
+                        match type_byte[0] {
+                            1 | 4 => { // Like, Repost
+                                let mut skip = [0u8; 4]; let _ = cursor.read_exact(&mut skip);
+                                let mut cid_len_b = [0u8; 2]; if cursor.read_exact(&mut cid_len_b).is_err() { break; }
+                                let mut cid = vec![0u8; u16::from_be_bytes(cid_len_b) as usize];
+                                let _ = cursor.read_exact(&mut cid);
+                                let mut rkey_len_b = [0u8; 2]; if cursor.read_exact(&mut rkey_len_b).is_err() { break; }
+                                let mut rkey = vec![0u8; u16::from_be_bytes(rkey_len_b) as usize];
+                                let _ = cursor.read_exact(&mut rkey);
+                            },
+                            3 | 5 => { // Follow, Block
+                                let mut skip = [0u8; 4]; let _ = cursor.read_exact(&mut skip);
+                            },
+                            2 => { // Post - complex, skip
+                                break; // Too complex to skip, just move to next block
+                            },
+                            _ => break,
                         }
-
-                        let m_count = matches.fetch_add(1, Ordering::Relaxed) + 1;
-                        if args.verbose {
-                            println!("{}", String::from_utf8_lossy(&json_bytes));
-                        } else {
-                             if let Some(c) = &val.commit {
-                                 let text = if let Some(rec) = &c.record {
-                                     rec.get("text").and_then(|t| t.as_str()).unwrap_or("[No Text]").chars().take(60).collect::<String>()
-                                 } else {
-                                     "Wait...".to_string()
-                                 };
-                                 // Adding file name might be useful too
-                                 let filename = path.file_name().unwrap().to_string_lossy();
-                                 println!("[{}] Match #{}: {} | {}", filename, m_count, c.collection, text);
-                             }
+                        continue;
+                    }
+                }
+                
+                let author_did = resolver.lookup_did(auth_id).unwrap_or_else(|| format!("UNKNOWN_ID:{}", auth_id));
+                
+                // Determine collection type
+                let collection = match type_byte[0] {
+                    1 => "app.bsky.feed.like",
+                    2 => "app.bsky.feed.post",
+                    3 => "app.bsky.graph.follow",
+                    4 => "app.bsky.feed.repost",
+                    5 => "app.bsky.graph.block",
+                    _ => "unknown",
+                };
+                
+                // Filter by collection if specified
+                if let Some(target_col) = &args.collection {
+                    if !collection.contains(target_col.as_str()) {
+                        // Skip this record
+                        match type_byte[0] {
+                            1 | 4 => {
+                                let mut skip = [0u8; 4]; let _ = cursor.read_exact(&mut skip);
+                                let mut cid_len_b = [0u8; 2]; if cursor.read_exact(&mut cid_len_b).is_err() { break; }
+                                let mut cid = vec![0u8; u16::from_be_bytes(cid_len_b) as usize];
+                                let _ = cursor.read_exact(&mut cid);
+                                let mut rkey_len_b = [0u8; 2]; if cursor.read_exact(&mut rkey_len_b).is_err() { break; }
+                                let mut rkey = vec![0u8; u16::from_be_bytes(rkey_len_b) as usize];
+                                let _ = cursor.read_exact(&mut rkey);
+                            },
+                            3 | 5 => {
+                                let mut skip = [0u8; 4]; let _ = cursor.read_exact(&mut skip);
+                            },
+                            2 => { break; },
+                            _ => break,
                         }
+                        continue;
+                    }
+                }
+                
+                // Extract text for posts if doing text search
+                let mut text = String::new();
+                if type_byte[0] == 2 { // Post
+                    let mut flags = [0u8; 1];
+                    if cursor.read_exact(&mut flags).is_err() { break; }
+                    
+                    let mut rkey_len_b = [0u8; 1];
+                    if cursor.read_exact(&mut rkey_len_b).is_err() { break; }
+                    let mut _post_rkey = vec![0u8; rkey_len_b[0] as usize];
+                    if cursor.read_exact(&mut _post_rkey).is_err() { break; }
+                    
+                    let mut text_len_b = [0u8; 2];
+                    if cursor.read_exact(&mut text_len_b).is_err() { break; }
+                    let mut text_bytes = vec![0u8; u16::from_be_bytes(text_len_b) as usize];
+                    if cursor.read_exact(&mut text_bytes).is_err() { break; }
+                    text = String::from_utf8_lossy(&text_bytes).to_string();
+                    
+                    // Skip rest of post structure
+                    // Too complex, just break here
+                }
+                
+                // Text query matching
+                if let Some(query) = &args.query {
+                    if !text.to_lowercase().contains(&query.to_lowercase()) {
+                        break; // Doesn't match query, skip block
+                    }
+                }
+                
+                // We have a match!
+                let m_count = matches.fetch_add(1, Ordering::Relaxed) + 1;
+                let filename = path.file_name().unwrap().to_string_lossy();
+                let time_str = chrono::DateTime::from_timestamp(time_us as i64 / 1_000_000, (time_us % 1_000_000 * 1000) as u32)
+                    .unwrap_or_default()
+                    .format("%Y-%m-%d %H:%M:%S");
+                
+                if args.verbose {
+                    println!("[{}] Match #{}: {} at {} by {}", filename, m_count, collection, time_str, author_did);
+                    if !text.is_empty() {
+                        println!("  Text: {}", text.chars().take(200).collect::<String>());
                     }
                 } else {
-                    // Just text match
-                    let m_count = matches.fetch_add(1, Ordering::Relaxed) + 1;
-                    let text = String::from_utf8_lossy(&json_bytes);
-                    let filename = path.file_name().unwrap().to_string_lossy();
-                    // Clean up newlines for the summary
-                    let clean_text: String = text.chars().map(|c| if c == '\n' { ' ' } else { c }).take(100).collect();
-                    println!("[{}] Match #{}: ...{}...", filename, m_count, clean_text);
+                    let preview = if !text.is_empty() {
+                        format!(": {}", text.chars().take(60).collect::<String>())
+                    } else {
+                        String::new()
+                    };
+                    println!("[{}] Match #{}: {}{}", filename, m_count, collection, preview);
                 }
+                
+                break; // Move to next block after first match in this block
             }
         }
     });
