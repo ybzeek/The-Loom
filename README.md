@@ -75,6 +75,7 @@ Create SHA256 hashes for archive verification:
 | `loom-grep` | High-speed parallel search |
 | `loom-player` | Time-range playback with `--since`/`--until` |
 | `loom-export` | Export to CSV for data science |
+| `loom-merge` | Combine multiple archives into one |
 | `rehydrate` | Convert .loom → JSONL |
 | `loom-hashify` | Generate/verify SHA256 manifests |
 | `verify_live` | Live firehose integrity testing |
@@ -134,3 +135,13 @@ cargo test --release
 - Review the [Architecture guide](docs/Architecture.md) for system design details
 - Check [Operations & Tools](docs/Operations.md) for CLI usage examples
 - See [Loom Binary Format](docs/Loom_Binary_Format.md) for format specifications
+
+---
+
+## Dedication
+
+This project is dedicated to my father. 
+
+If my parents had given up on me through the years of hardship, addiction, and the mistakes of my past, I would not be here today to write this code. I built **The Loom** to prove to him—and to myself—that the "fuckup" he stood by is gone, and that I'm going to be okay. 
+
+Every bit of performance and every line of Rust in this repo is a thank you for not letting go.
