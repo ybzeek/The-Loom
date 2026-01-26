@@ -1,7 +1,7 @@
 use anyhow::{Result, Context};
 use futures_util::StreamExt;
 use tokio_tungstenite::{connect_async, tungstenite::protocol::Message};
-use tracing::{info, error};
+use tracing::{info, error, warn};
 use url::Url;
 use std::time::{Instant, Duration};
 use humansize::{format_size, DECIMAL};
@@ -9,6 +9,7 @@ use loom_core::lbf::{Embed, Image, External, Video};
 use loom_core::compression::DictionaryHelper; 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
 use clap::Parser;
 use serde::Deserialize;
 
@@ -115,6 +116,22 @@ async fn main() -> Result<()> {
         info!("🚀 Turbo Mode: Using {} parallel workers", args.concurrency);
     }
     
+    // Setup graceful shutdown signal handler
+    let shutdown_flag = Arc::new(AtomicBool::new(false));
+    let shutdown_flag_clone = shutdown_flag.clone();
+    
+    tokio::spawn(async move {
+        match tokio::signal::ctrl_c().await {
+            Ok(()) => {
+                warn!("🛑 Received Ctrl+C, initiating graceful shutdown...");
+                shutdown_flag_clone.store(true, Ordering::SeqCst);
+            },
+            Err(err) => {
+                error!("Unable to listen for shutdown signal: {}", err);
+            },
+        }
+    });
+    
     // 1. Compression Dictionary Manager (for zstd, NOT identity)
     let dict_mgr = DictionaryHelper::new("dictionaries");
     let mut current_dict_id = dict_mgr.get_latest_id();
@@ -144,6 +161,7 @@ async fn main() -> Result<()> {
         let w_args = args.clone();
         let w_start = start_micros;
         let w_end = end_micros;
+        let worker_shutdown = shutdown_flag.clone();
         
         tokio::spawn(async move {
             let mut current_cursor = w_start;
@@ -186,6 +204,9 @@ async fn main() -> Result<()> {
                 
                 // Track DIDs for self-contained archives
                 let mut batch_dids: Vec<String> = Vec::with_capacity(10000);
+                
+                // Flag to exit worker when shutdown or end time reached
+                let mut should_exit = false;
 
                 info!("[Worker {}] Connecting to: {}", i+1, url_str);
                 
@@ -197,6 +218,17 @@ async fn main() -> Result<()> {
                         let (_, mut read) = ws_stream.split();
 
                         while let Some(msg) = read.next().await {
+                            // Check for shutdown signal
+                            if worker_shutdown.load(Ordering::SeqCst) {
+                                info!("[Worker {}] Shutdown signal received, flushing final batch...", i+1);
+                                if batch_count > 0 {
+                                    let compressed = compressor.compress(&batch_buffer).unwrap_or_default();
+                                    let _ = worker_tx.send((batch_count, compressed, batch_start_ts, batch_dids.clone())).await;
+                                }
+                                should_exit = true;
+                                break;
+                            }
+                            
                             // Check for Dictionary Rotation
                             {
                                 if let Ok(guard) = zstd_state_ref.try_read() {
@@ -218,7 +250,15 @@ async fn main() -> Result<()> {
                                          current_cursor = Some(time_us as i64);
                                          
                                          if let Some(end) = w_end {
-                                             if time_us as i64 > end { return; }
+                                             if time_us as i64 > end {
+                                                 info!("[Worker {}] Reached end time, stopping backfill...", i+1);
+                                                 if batch_count > 0 {
+                                                     let compressed = compressor.compress(&batch_buffer).unwrap_or_default();
+                                                     let _ = worker_tx.send((batch_count, compressed, batch_start_ts, batch_dids.clone())).await;
+                                                 }
+                                                 should_exit = true;
+                                                 break;
+                                             }
                                          }
                                          
                                          // Process event with DID
@@ -472,6 +512,12 @@ async fn main() -> Result<()> {
                     backoff = std::cmp::min(backoff * 2, Duration::from_secs(60));
                 }
             } // End match connect
+            
+            // Check if we should exit (shutdown or reached end time)
+            if should_exit {
+                info!("[Worker {}] Exiting worker task", i+1);
+                return;
+            }
         } // End loop
         });
     }
@@ -498,7 +544,30 @@ async fn main() -> Result<()> {
     let mut sampling_decompressor = zstd::bulk::Decompressor::with_dictionary(&zstd_dict_data).unwrap();
     let mut sampling_dict_id = current_dict_id;
 
-    while let Some((event_count, blob, ts, batch_dids)) = rx.recv().await {
+    loop {
+        // Check for shutdown signal
+        if shutdown_flag.load(Ordering::SeqCst) {
+            warn!("🛑 Shutdown signal received in main loop, finalizing...");
+            break;
+        }
+
+        // Use timeout to allow periodic shutdown checks
+        let batch_result = tokio::time::timeout(
+            Duration::from_millis(100),
+            rx.recv()
+        ).await;
+
+        let (event_count, blob, ts, batch_dids) = match batch_result {
+            Ok(Some(batch)) => batch,
+            Ok(None) => {
+                // Channel closed (all workers done)
+                break;
+            }
+            Err(_) => {
+                // Timeout - check shutdown flag again
+                continue;
+            }
+        };
         
         // Sampling for Next Training
         // We need raw data to train a dictionary. Since 'blob' is compressed, we must decompress it.
