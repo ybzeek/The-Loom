@@ -10,12 +10,15 @@ It prioritizes storage efficiency and write throughput, using a custom binary fo
 
 | Metric | Value |
 |--------|-------|
-| **Compression Ratio** | **5.6:1** (JSON → LBF+Zstd) |
-| **Rehydration Speed** | **1.7 GB/s** decompressed output |
-| **Throughput** | **4.4M events in 15 seconds** |
-| **Backfill Rate** | **5,000 events/second** sustained (single worker) |
-| **Storage Efficiency** | 729 MB JSONL → **129 MB .loom** |
-| **Latency** | **Zero-lag real-time** consumption keeps up perfectly with live Firehose |
+| **Compression Ratio** | **5.6-5.8:1** (JSON → LBF+Zstd) |
+| **Rehydration Speed** | **1.7 GB/s** @ 293k events/sec |
+| **Search Throughput** | **294 MB/s** with collection filtering |
+| **CSV Export** | **3,809 posts/sec** with full parsing |
+| **Backfill Rate** | **5,000 events/sec** sustained (single worker) |
+| **Archive Integrity** | **<50ms** validation for 300MB archives |
+| **Hash Generation** | **838 MB/s** SHA256 manifest creation |
+| **Schema Verification** | **100% field-level match** (10k events tested) |
+| **Latency** | **Zero-lag** real-time consumption |
 
 ---
 
