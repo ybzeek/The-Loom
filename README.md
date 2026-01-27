@@ -2,7 +2,7 @@
 
 ## 🔬 Project Status: Research Validation Complete
 
-**The Loom** represents a completed research experiment into the theoretical performance limits of AT Protocol data ingestion on consumer hardware. The hypothesis—that sustained real-time firehose consumption with 5.6:1 compression and zero data loss was achievable outside enterprise infrastructure—has been scientifically validated.
+**The Loom** represents a completed research experiment into the theoretical performance limits of AT Protocol data ingestion on consumer hardware. This high-velocity experiment was conducted over **4 days** to rapidly prototype and validate core hypotheses. The primary hypothesis—that sustained real-time firehose consumption with 5.6:1 compression and zero data loss was achievable outside enterprise infrastructure—has been scientifically validated.
 
 **Key Research Findings:**
 - **5,000 events/sec sustained ingestion** on single worker thread
