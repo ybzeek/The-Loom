@@ -46,6 +46,20 @@ It prioritizes storage efficiency and write throughput, using a custom binary fo
 *   **Persistent Indexing**: Searchable indices (tags, languages) with sled-backed persistence.
 *   **Distributed Network Ready**: `loom-fiber` witness nodes + `loom-index` discovery service.
 
+## Architectural Philosophy: Mechanical Sympathy
+
+**The Loom** is built on the principle of **Mechanical Sympathy**—designing software that works *with* hardware characteristics rather than against them. This architectural approach directly enables the infrastructure-grade performance achieved on consumer hardware.
+
+**Hardware-Aware Design Decisions:**
+
+*   **Memory Layout Optimization**: Custom binary format (LBF) designed for CPU cache efficiency and minimal memory fragmentation
+*   **Zero-Copy Streaming**: Data flows through the pipeline without unnecessary copying, respecting memory bandwidth constraints  
+*   **Compression-First Architecture**: Zstd integration reduces both storage and memory pressure, allowing larger working sets to remain cache-resident
+*   **Async I/O Alignment**: Tokio's async primitives match the underlying OS kernel's event-driven I/O model for minimal context switching overhead
+*   **NUMA Awareness**: Single-worker design avoids cross-socket memory access penalties on multi-socket systems
+
+This mechanical sympathy approach transforms what appears to be a "software optimization" problem into a "hardware cooperation" solution, explaining how consumer-grade equipment achieves enterprise-grade throughput.
+
 ## Quick Start
 
 ### 1. Build
